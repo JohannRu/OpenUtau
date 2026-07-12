@@ -91,6 +91,7 @@ namespace OpenUtau.Core.DiffSinger
             if(baseG2p == null){
                 return new G2pFallbacks(g2ps.ToArray());
             }
+            var dictionaryPhonemes = phonemeSymbols.Keys.ToHashSet();
             foreach(var v in GetBaseG2pVowels()){
                 phonemeSymbols[v]=true;
             }
@@ -101,7 +102,10 @@ namespace OpenUtau.Core.DiffSinger
             if(!string.IsNullOrEmpty(langCode)){
                 //For diffsinger multi dict voicebanks, the replacements of g2p phonemes default to the <langcode>/<phoneme>
                 foreach(var ph in GetBaseG2pVowels().Concat(GetBaseG2pConsonants())){
-                    if(!replacements.ContainsKey(ph)){
+                    // Newer multilingual banks may keep one language unprefixed while
+                    // prefixing the others. Preserve symbols explicitly declared by
+                    // the selected dictionary and only synthesize a prefix otherwise.
+                    if(!replacements.ContainsKey(ph) && !dictionaryPhonemes.Contains(ph)){
                         replacements[ph]=langCode + "/" + ph;
                     }
                 }

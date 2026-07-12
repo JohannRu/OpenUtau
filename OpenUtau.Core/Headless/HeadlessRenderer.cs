@@ -175,9 +175,28 @@ namespace OpenUtau.Core.Headless {
                 .ToArray();
             if (silentParts.Length > 0) {
                 var names = string.Join(", ", silentParts.Select(part => part.DisplayName));
+                var details = silentParts
+                    .SelectMany(part => part.phonemes)
+                    .Where(phoneme => phoneme.Error)
+                    .Select(phoneme => FormatException(phoneme.ErrorException))
+                    .Where(message => !string.IsNullOrWhiteSpace(message))
+                    .Concat(voiceTrackNos
+                        .SelectMany(trackNo => project.tracks[trackNo].Singer?.Errors ?? Array.Empty<string>()))
+                    .Distinct()
+                    .ToArray();
+                var suffix = details.Length == 0 ? string.Empty : $" Details: {string.Join("; ", details)}";
                 throw new HeadlessRenderException(
-                    $"No render phrases were generated for voice part(s): {names}. Check singer, phonemizer, and aliases.");
+                    $"No render phrases were generated for voice part(s): {names}. Check singer, phonemizer, and aliases.{suffix}");
             }
+        }
+
+        private static string? FormatException(Exception? exception) {
+            if (exception == null) return null;
+            var messages = new List<string>();
+            for (var current = exception; current != null; current = current.InnerException) {
+                if (!string.IsNullOrWhiteSpace(current.Message)) messages.Add(current.Message);
+            }
+            return string.Join(" -> ", messages.Distinct());
         }
 
         private static bool HasRenderableNotes(UVoicePart part) {

@@ -31,6 +31,8 @@ namespace OpenUtau.Core.Headless {
             ApplyPreferenceOverrides(options);
 
             Log.Information("Initializing OpenUtau headless host.");
+            Directory.CreateDirectory(PathManager.Inst.DataPath);
+            Directory.CreateDirectory(PathManager.Inst.CachePath);
             ToolsManager.Inst.Initialize();
             SingerManager.Inst.Initialize();
             DocManager.Inst.Initialize(Thread.CurrentThread, scheduler);
