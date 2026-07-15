@@ -210,7 +210,7 @@ namespace OpenUtau.Core.Headless {
                 }
 
                 var points = new Dictionary<int, int>();
-                foreach (var phrase in part.renderPhrases.Reverse()) {
+                foreach (var phrase in part.renderPhrases.AsEnumerable().Reverse()) {
                     cancellationToken.ThrowIfCancellationRequested();
                     var result = renderer.LoadRenderedPitch(phrase);
                     if (result == null) {
