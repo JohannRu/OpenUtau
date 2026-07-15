@@ -7,6 +7,7 @@ namespace OpenUtau.Core.Headless {
         public string? Phonemizer { get; set; }
         public string? Resampler { get; set; }
         public string? Wavtool { get; set; }
+        public bool AutoPitch { get; set; }
     }
 
     public class HeadlessOpenUtauOptions {

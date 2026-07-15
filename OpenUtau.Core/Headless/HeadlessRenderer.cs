@@ -46,6 +46,14 @@ namespace OpenUtau.Core.Headless {
             cancellationToken.ThrowIfCancellationRequested();
             EnsureProjectReady(project);
 
+            if (job.AutoPitch) {
+                ApplyAutomaticPitch(project, cancellationToken);
+                project.ValidateFull();
+                await DocManager.Inst.PhonemizerRunner.WaitForIdleAsync();
+                cancellationToken.ThrowIfCancellationRequested();
+                EnsureProjectReady(project);
+            }
+
             host.ClearErrors();
             await PlaybackManager.Inst.RenderMixdown(project, outputPath);
             var renderErrors = host.TakeErrors();
@@ -187,6 +195,59 @@ namespace OpenUtau.Core.Headless {
                 var suffix = details.Length == 0 ? string.Empty : $" Details: {string.Join("; ", details)}";
                 throw new HeadlessRenderException(
                     $"No render phrases were generated for voice part(s): {names}. Check singer, phonemizer, and aliases.{suffix}");
+            }
+        }
+
+        internal static void ApplyAutomaticPitch(UProject project, CancellationToken cancellationToken) {
+            if (!project.expressions.TryGetValue(Format.Ustx.PITD, out var descriptor)) {
+                throw new HeadlessRenderException("The project does not support pitch deviation curves.");
+            }
+            foreach (var part in project.parts.OfType<UVoicePart>()) {
+                cancellationToken.ThrowIfCancellationRequested();
+                var renderer = project.tracks[part.trackNo].RendererSettings.Renderer;
+                if (renderer == null || !renderer.SupportsRenderPitch) {
+                    throw new HeadlessRenderException("The selected renderer does not support automatic pitch generation.");
+                }
+
+                var points = new Dictionary<int, int>();
+                foreach (var phrase in part.renderPhrases.Reverse()) {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var result = renderer.LoadRenderedPitch(phrase);
+                    if (result == null) {
+                        continue;
+                    }
+                    for (var index = 0; index < result.tones.Length; index++) {
+                        if (result.tones[index] < 0) {
+                            continue;
+                        }
+                        var x = phrase.position - part.position + (int)result.ticks[index];
+                        if (result.ticks[index] < 0
+                            && (index + 1 >= result.ticks.Length || result.ticks[index + 1] <= 0)) {
+                            continue;
+                        }
+                        if (x >= phrase.position + phrase.duration) {
+                            index = result.tones.Length - 1;
+                        }
+                        var pitchIndex = Math.Clamp(
+                            (x - (phrase.position - part.position - phrase.leading)) / 5,
+                            0,
+                            phrase.pitches.Length - 1);
+                        var y = (int)(result.tones[index] * 100 - phrase.pitchesBeforeDeviation[pitchIndex]);
+                        if (y > descriptor.min) {
+                            var normalizedX = (int)Math.Round(x / (double)UCurve.interval) * UCurve.interval;
+                            points[normalizedX] = Math.Clamp(y, (int)descriptor.min, (int)descriptor.max);
+                        }
+                    }
+                }
+                if (points.Count == 0) {
+                    continue;
+                }
+                part.curves.RemoveAll(curve => curve.abbr == Format.Ustx.PITD);
+                var ordered = points.OrderBy(point => point.Key).ToArray();
+                part.curves.Add(new UCurve(descriptor) {
+                    xs = ordered.Select(point => point.Key).ToList(),
+                    ys = ordered.Select(point => point.Value).ToList(),
+                });
             }
         }
 
