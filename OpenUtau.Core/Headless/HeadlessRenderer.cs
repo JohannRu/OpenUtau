@@ -204,6 +204,7 @@ namespace OpenUtau.Core.Headless {
             }
             foreach (var part in project.parts.OfType<UVoicePart>()) {
                 cancellationToken.ThrowIfCancellationRequested();
+                var userCurve = part.curves.FirstOrDefault(curve => curve.abbr == Format.Ustx.PITD);
                 var renderer = project.tracks[part.trackNo].RendererSettings.Renderer;
                 if (renderer == null || !renderer.SupportsRenderPitch) {
                     throw new HeadlessRenderException("The selected renderer does not support automatic pitch generation.");
@@ -242,12 +243,64 @@ namespace OpenUtau.Core.Headless {
                 if (points.Count == 0) {
                     continue;
                 }
+                if (userCurve != null) {
+                    MergeUserPitch(points, userCurve, descriptor);
+                }
                 part.curves.RemoveAll(curve => curve.abbr == Format.Ustx.PITD);
                 var ordered = points.OrderBy(point => point.Key).ToArray();
                 part.curves.Add(new UCurve(descriptor) {
                     xs = ordered.Select(point => point.Key).ToList(),
                     ys = ordered.Select(point => point.Value).ToList(),
                 });
+            }
+        }
+
+        private static void MergeUserPitch(
+                IDictionary<int, int> automaticPoints,
+                UCurve userCurve,
+                UExpressionDescriptor descriptor) {
+            var userPoints = userCurve.xs
+                .Zip(userCurve.ys, (x, y) => (X: x, Y: Math.Clamp(y, (int)descriptor.min, (int)descriptor.max)))
+                .GroupBy(point => point.X)
+                .Select(group => group.Last())
+                .OrderBy(point => point.X)
+                .ToArray();
+            if (userPoints.Length == 0) {
+                return;
+            }
+
+            // A brush stroke produces tightly spaced points. A larger gap means
+            // the user stopped drawing, so the learned AI pitch remains visible
+            // and audible between strokes instead of being overwritten globally.
+            var segments = new List<List<(int X, int Y)>>();
+            foreach (var point in userPoints) {
+                if (segments.Count == 0 || point.X - segments[^1][^1].X > 60) {
+                    segments.Add(new List<(int X, int Y)>());
+                }
+                segments[^1].Add(point);
+            }
+
+            foreach (var segment in segments) {
+                if (segment.Count == 1) {
+                    automaticPoints[segment[0].X] = segment[0].Y;
+                    continue;
+                }
+                var start = segment[0].X;
+                var end = segment[^1].X;
+                foreach (var x in automaticPoints.Keys.Where(x => x >= start && x <= end).ToArray()) {
+                    var rightIndex = segment.FindIndex(point => point.X >= x);
+                    if (rightIndex <= 0) {
+                        automaticPoints[x] = segment[0].Y;
+                        continue;
+                    }
+                    var left = segment[rightIndex - 1];
+                    var right = segment[rightIndex];
+                    var progress = (x - left.X) / (double)Math.Max(1, right.X - left.X);
+                    automaticPoints[x] = (int)Math.Round(left.Y + (right.Y - left.Y) * progress);
+                }
+                foreach (var point in segment) {
+                    automaticPoints[point.X] = point.Y;
+                }
             }
         }
 
